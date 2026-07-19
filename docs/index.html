@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Setter Up API — Documentation</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html" class="active">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Setter Up API</h1>
+      <p class="lead">FastAPI + MongoDB backend that manages shared household expenses: households, members, expense lists, expenses and a shared category catalog.</p>
+    </header>
+
+    <p>The application is a layered async backend written in Python 3.12+ using <code>FastAPI</code>, <code>Motor</code> (async MongoDB driver), and <code>Pydantic v2</code> schemas. Authentication is JWT-based with bcrypt-hashed passwords. Each domain (<code>users</code>, <code>homes</code>, <code>lists</code>, <code>categories</code>, <code>expenses</code>) follows a strict four-layer split:</p>
+
+    <div class="tree"><span class="dir">app/</span>
+├─ <span class="dir">api/</span>            <span class="muted"># routers (FastAPI) + DI deps</span>
+│  ├─ deps.py           <span class="muted"># get_db, get_current_user (Bearer JWT)</span>
+│  ├─ router.py         <span class="muted"># aggregates all routers into one</span>
+│  └─ <span class="dir">routes/</span>        <span class="muted"># auth, health, users, homes, lists, categories, expenses</span>
+├─ <span class="dir">services/</span>       <span class="muted"># business logic &amp; authorization (one module per domain)</span>
+├─ <span class="dir">repositories/</span>   <span class="muted"># Motor CRUD on each collection; serialization helpers</span>
+│  └─ base.py           <span class="muted"># serialize_doc, serialize_value (ObjectId/datetime → JSON)</span>
+├─ <span class="dir">schemas/</span>        <span class="muted"># Pydantic v2 request/response models; common.PyObjectId</span>
+└─ <span class="dir">core/</span>          <span class="muted"># config, database manager, security (bcrypt/JWT), indexes</span></div>
+
+    <h2>Domain map</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Collection</th><th>Purpose</th><th>Owns references?</th></tr></thead>
+      <tbody>
+        <tr><td><code>users</code></td><td>People who can log in. </td><td><code>homes: [ObjectId]</code> — <strong>the only place</strong> household membership is stored.</td></tr>
+        <tr><td><code>homes</code></td><td>Households. Lightweight: just <code>name</code>.</td><td>No members array. Membership is queried inversely from <code>users.homes</code>.</td></tr>
+        <tr><td><code>lists</code></td><td>Expense lists inside a household.</td><td><code>home_id</code> → single household.</td></tr>
+        <tr><td><code>categories</code></td><td>Shared category catalog (stable, small).</td><td>Referenced by <code>_id</code>; names are unique.</td></tr>
+        <tr><td><code>expenses</code></td><td>Line items inside a list.</td><td><code>list_id</code>, <code>paid_by</code>, <code>categories[]</code>; embeds <code>divided_by: [{user_id, total}]</code>.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2>Quick facts</h2>
+    <ul>
+      <li><strong>Global prefix:</strong> <code>/api/v1</code> (configurable via <code>API_V1_PREFIX</code>).</li>
+      <li><strong>Auth:</strong> JWT in <code>Authorization: Bearer &lt;token&gt;</code>. Mismatched/missing token → 401.</li>
+      <li><strong>Membership source of truth:</strong> <code>users.homes</code> array. Never rebuild a <code>members</code> array on <code>homes</code>.</li>
+      <li><strong>Embedded divider:</strong> <code>divided_by</code> is embedded inside each <code>expenses</code> doc — it carries per-user totals and is always read together with the expense.</li>
+      <li><strong>No-leak policy:</strong> missing references and foreign-owned resources both return 404 (not 403), so existence is not disclosed across households.</li>
+      <li><strong>Tests:</strong> pure-unit per layer (schemas, repos, services) + integration via ASGI/httpx. Suite must stay sub-second.</li>
+    </ul>
+
+    <h2>Where to read next</h2>
+    <ul>
+      <li><a href="architecture.html">Architecture</a> — layer responsibilities, request flow and conventions.</li>
+      <li><a href="api.html">HTTP Endpoints Reference</a> — every route, response model and status code.</li>
+      <li><a href="database.html">Database Design</a> — the rationale behind the NoSQL schema (HTML rendering of <a href="database_design.md">database_design.md</a>).</li>
+      <li><a href="testing.html">Testing Strategy</a> — layer contracts, fixtures and the new-domain checklist.</li>
+    </ul>
+
+    <h2>Source files of truth</h2>
+    <p>The documentation in this folder is generated and curated by hand. When it diverges from the code, the code wins. For authoritative, always-up-to-date references, read:</p>
+    <ul>
+      <li><a href="../AGENTS.md">AGENTS.md</a> — role, conventions, what NOT to do.</li>
+      <li><a href="../TESTING.md">TESTING.md</a> — full testing strategy &amp; per-domain checklist.</li>
+      <li><a href="database_design.md">docs/database_design.md</a> — original NoSQL design rationale.</li>
+    </ul>
+  </main>
+</body>
+</html>

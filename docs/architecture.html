@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Architecture — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html" class="active">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Architecture</h1>
+      <p class="lead">Four layers, one direction. The route handler is thin; everything meaningful lives behind the service boundary.</p>
+    </header>
+
+    <h2>Request flow</h2>
+    <pre class="block">HTTP request
+   │
+   ▼
+┌──────────────────────────────────────────┐
+│ FastAPI router (app/api/routes/*.py)     │   thin: parse body, call service, return response model
+└──────────────────────────────────────────┘
+   │  Depends(get_db)  Depends(get_current_user)
+   ▼
+┌──────────────────────────────────────────┐
+│ Service layer (app/services/*.py)         │   authorization, business rules, ObjectId conversion,
+│                                          │                            no-leak 404s, HTTPException mapping
+└──────────────────────────────────────────┘
+   │  plain dict in / dict out
+   ▼
+┌──────────────────────────────────────────┐
+│ Repository layer (app/repositories/*.py)  │   Motor CRUD on one collection, serialize_doc on the way out
+└──────────────────────────────────────────┘
+   │  async I/O
+   ▼
+┌──────────────────────────────────────────┐
+│ MongoDB (Motor async client)             │
+└──────────────────────────────────────────┘</pre>
+
+    <h2>Layer responsibilities</h2>
+
+    <h3>Routes <span class="muted">— app/api/routes/</span></h3>
+    <ul>
+      <li>Parse the request body into a Pydantic schema.</li>
+      <li>Resolve dependencies (<code>get_db</code>, <code>get_current_user</code>) and pass them to the service.</li>
+      <li>Declare the response model and the success status code.</li>
+      <li>Do <strong>not</strong> write Mongo queries, do <strong>not</strong> validate ownership, do <strong>not</strong> build dicts beyond what the Pydantic payload already gives.</li>
+    </ul>
+
+    <h3>Services <span class="muted">— app/services/</span></h3>
+    <ul>
+      <li>Enforce authorization: every write/read first checks that the caller is a member of the household the resource belongs to.</li>
+      <li>Translate business failures to <code>HTTPException</code> with precise status codes (404 vs 403 vs 409 vs 400).</li>
+      <li>Convert string IDs to <code>ObjectId</code> right before calling the repository — services are the only place this happens after the schema boundary.</li>
+      <li>Drop explicit <code>None</code> fields on update payloads so partial update never clears a field the client didn't touch.</li>
+      <li>Normalize dates to UTC before persisting, so BSON Date round-trip is lossless.</li>
+      <li>Validate referential integrity that the database does not enforce (e.g. <code>paid_by</code> must be a home member, <code>categories</code> must exist, <code>divided_by</code> users must all be members and have unique <code>user_id</code>s).</li>
+    </ul>
+
+    <h3>Repositories <span class="muted">— app/repositories/</span></h3>
+    <ul>
+      <li>One module per collection. No cross-collection queries here — those belong to the service.</li>
+      <li>Return plain dicts via <code>serialize_doc</code> (<code>_id</code> → <code>id</code>, <code>ObjectId</code> → <code>str</code>, <code>datetime</code> → ISO 8601).</li>
+      <li>Invalid <code>ObjectId</code> strings never raise — they return <code>None</code>/<code>False</code>/<code>[]</code>, the service maps to 404.</li>
+      <li>Duplicate-key errors bubble up to the service, which maps them to 409.</li>
+    </ul>
+
+    <h3>Schemas <span class="muted">— app/schemas/</span></h3>
+    <ul>
+      <li>Pydantic v2 models for request and response bodies. One module per domain.</li>
+      <li><code>PyObjectId</code> (<code>schemas/common.py</code>) accepts <code>str</code> or <code>ObjectId</code> and always returns <code>str</code> — used wherever a schema exposes a Mongo id.</li>
+      <li>Update models accept <code>None</code> for every optional field; the service, not the schema, decides whether to drop it.</li>
+    </ul>
+
+    <h3>Core <span class="muted">— app/core/</span></h3>
+    <ul>
+      <li><code>config.py</code> — Pydantic <code>BaseSettings</code>, read from <code>.env</code>.</li>
+      <li><code>database.py</code> — <code>DatabaseManager</code> singleton + <code>get_database</code> async dependency.</li>
+      <li><code>security.py</code> — bcrypt hashing &amp; JWT issue/decode helpers.</li>
+      <li><code>indexes.py</code> — <code>ensure_indexes(db)</code>, idempotent on startup.</li>
+      <li><code>deps.py</code> — <code>get_current_user</code> (Bearer → user dict) and <code>get_db</code> re-export.</li>
+    </ul>
+
+    <h2>Membership model</h2>
+    <p>The household ↔ user relationship is an N:M stored only on the user side:</p>
+    <pre class="block">user: {
+  _id: ObjectId("u1"),
+  name: "Ana",
+  email: "ana@example.com",
+  homes: [ObjectId("h1"), ObjectId("h2")]   ← source of truth
+}
+
+home: {
+  _id: ObjectId("h1"),
+  name: "Piso Centro"
+  // no members array — queried via users.find({homes: h1})
+}</pre>
+
+    <p>Every service that needs to authorize against a household does <code>_is_member(current_user, home_id)</code> by string-comparing the user's <code>homes</code> array against the target home's id. Mismatches surface as <strong>404, never 403</strong>, so the existence of a foreign household is not disclosed to non-members.</p>
+
+    <h2>Conventions enforced in this codebase</h2>
+    <ul>
+      <li>async/await everywhere — no synchronous pymongo calls inside route handlers.</li>
+      <li>No raw Mongo documents leave the API: response models are always Pydantic, <code>ObjectId</code>/<code>datetime</code> are serialized in the repository.</li>
+      <li>Dependency injection for <code>db</code> and <code>current_user</code> — never instantiate Motor clients in handlers.</li>
+      <li>Authorization at the service layer, never in routes. The route trusts the service to raise the right <code>HTTPException</code>.</li>
+      <li>Connection failures from Mongo during <code>ensure_indexes</code> are logged, not raised — the app still boots.</li>
+    </ul>
+  </main>
+</body>
+</html>

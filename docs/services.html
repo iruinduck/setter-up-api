@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Services — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html" class="active">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Services</h1>
+      <p class="lead">Business logic. Authorization failures become precise <code>HTTPException</code>s; the repository stays Mongo-shaped on the way down.</p>
+    </header>
+
+    <p>Every service function takes <code>db</code>, the parsed Pydantic payload and (when authorization is needed) <code>current_user: dict</code>. Services are the only layer that:</p>
+    <ul>
+      <li>raises <code>HTTPException</code>,</li>
+      <li>converts <code>str</code> ids to <code>ObjectId</code> right before the repository call,</li>
+      <li>drops explicit <code>None</code> fields on update payloads,</li>
+      <li>normalizes dates to UTC before persistence,</li>
+      <li>validates referential integrity that Mongo cannot enforce.</li>
+    </ul>
+
+    <h2 id="users">users <span class="muted">— app/services/users.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Raises</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_user(db, payload: UserCreate) -> dict</code></td><td>409 <span class="muted">Email already registered</span></td></tr>
+        <tr><td><code>list_users(db) -> list[dict]</code></td><td>—</td></tr>
+        <tr><td><code>get_user(db, user_id: str) -> dict</code></td><td>404 <span class="muted">User not found</span></td></tr>
+        <tr><td><code>update_user(db, user_id: str, payload: UserUpdate) -> dict</code></td><td>404, 409</td></tr>
+        <tr><td><code>delete_user(db, user_id: str) -> None</code></td><td>404</td></tr>
+        <tr><td><code>authenticate(db, email: str, password: str) -> dict | None</code></td><td>— <span class="muted">(returns <code>None</code> on bad credentials; route maps to 401)</span></td></tr>
+      </tbody>
+    </table></div>
+    <p>On <code>create_user</code> the password is hashed via <code>core.security.hash_password</code> before being sent to the repository as <code>password_hash</code>. On <code>update_user</code>, an explicit non-null <code>password</code> is re-hashed; an explicit <code>None</code> password (or any other <code>None</code> field) is dropped before the partial update.</p>
+
+    <h2 id="homes">homes <span class="muted">— app/services/homes.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Raises</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_home(db, payload: HomeCreate) -> dict</code></td><td>—</td></tr>
+        <tr><td><code>list_homes(db) -> list[dict]</code></td><td>—</td></tr>
+        <tr><td><code>get_home(db, home_id: str) -> dict</code></td><td>404 <span class="muted">Home not found</span></td></tr>
+        <tr><td><code>update_home(db, home_id: str, payload: HomeUpdate) -> dict</code></td><td>404</td></tr>
+        <tr><td><code>delete_home(db, home_id: str) -> None</code></td><td>404</td></tr>
+        <tr><td><code>list_home_members(db, home_id: str) -> list[dict]</code></td><td>404 <span class="muted">Home not found</span></td></tr>
+        <tr><td><code>add_member(db, home_id: str, user_id: str) -> bool</code></td><td>404 <span class="muted">Home not found / User not found</span></td></tr>
+        <tr><td><code>remove_member(db, home_id: str, user_id: str) -> None</code></td><td>404 <span class="muted">Home not found / User not found</span></td></tr>
+      </tbody>
+    </table></div>
+    <p>Membership is mutated on <code>users.homes</code> via <code>$push</code>/<code>$pull</code>. <code>add_member</code> returns <code>True</code> if a new membership was created and <code>False</code> if it was already present; the route maps the two cases to 201 and 200 respectively.</p>
+
+    <h2 id="lists">lists <span class="muted">— app/services/lists.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Raises</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_list(db, home_id, payload: ListCreate, current_user) -> dict</code></td><td>404 <span class="muted">Home not found</span>, 403 <span class="muted">You are not a member of this household</span></td></tr>
+        <tr><td><code>list_lists_by_home(db, home_id, current_user) -> list[dict]</code></td><td>404, 403</td></tr>
+        <tr><td><code>get_list(db, list_id, current_user) -> dict</code></td><td>404 <span class="muted">List not found</span> — also covers foreign lists</td></tr>
+        <tr><td><code>update_list(db, list_id, payload: ListUpdate, current_user) -> dict</code></td><td>404</td></tr>
+        <tr><td><code>delete_list(db, list_id, current_user) -> None</code></td><td>404</td></tr>
+      </tbody>
+    </table></div>
+    <p>The service uses <code>_load_list_for_user</code> (helper) to resolve a list and confirm membership in one step, surfacing foreign lists as 404 not 403. This is the no-leak invariant: a non-member cannot tell whether a foreign list exists.</p>
+
+    <h2 id="categories">categories <span class="muted">— app/services/categories.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Raises</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_category(db, payload: CategoryCreate) -> dict</code></td><td>409 <span class="muted">Category name already exists</span></td></tr>
+        <tr><td><code>list_categories(db) -> list[dict]</code></td><td>—</td></tr>
+        <tr><td><code>get_category(db, category_id: str) -> dict</code></td><td>404 <span class="muted">Category not found</span></td></tr>
+        <tr><td><code>update_category(db, category_id, payload: CategoryUpdate) -> dict</code></td><td>404, 409</td></tr>
+        <tr><td><code>delete_category(db, category_id: str) -> None</code></td><td>404</td></tr>
+      </tbody>
+    </table></div>
+    <p><code>_ensure_name_available(db, name, current_name=None)</code> rejects duplicates via <code>get_category_by_name</code>; on <code>update_category</code>, the current name is excluded from the duplicate check so renaming to the same name is a no-op rather than a 409.</p>
+
+    <h2 id="expenses">expenses <span class="muted">— app/services/expenses.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Raises</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_expense(db, list_id, payload: ExpenseCreate, current_user) -> dict</code></td><td>404 (list not found / not a member), 400 (paid_by / divided_by / categories invalid), 422 (Pydantic)</td></tr>
+        <tr><td><code>list_expenses_by_list(db, list_id, current_user) -> list[dict]</code></td><td>404 <span class="muted">List not found</span></td></tr>
+        <tr><td><code>get_expense(db, expense_id, current_user) -> dict</code></td><td>404 <span class="muted">Expense not found / List not found</span></td></tr>
+        <tr><td><code>update_expense(db, expense_id, payload: ExpenseUpdate, current_user) -> dict</code></td><td>404, 400 (same validation rules as create)</td></tr>
+        <tr><td><code>delete_expense(db, expense_id, current_user) -> None</code></td><td>404</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Validation rules enforced in the expense service</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Rule</th><th>Status</th><th>Detail message</th></tr></thead>
+      <tbody>
+        <tr><td><code>paid_by</code> must be a member of the household that owns the list</td><td>400</td><td><code>paid_by must be a member of the household</code></td></tr>
+        <tr><td>Every <code>divided_by[i].user_id</code> must be a member of the household</td><td>400</td><td><code>divided_by entries must be members of the household</code></td></tr>
+        <tr><td><code>divided_by</code> entries must have unique <code>user_id</code>s</td><td>400</td><td><code>divided_by entries must have unique user_ids</code></td></tr>
+        <tr><td>Every <code>categories</code> id must exist</td><td>400</td><td><code>One or more categories do not exist</code></td></tr>
+        <tr><td>No-leak: foreign-list access</td><td>404</td><td><code>List not found</code></td></tr>
+        <tr><td>No-leak: foreign-expense access (or expense whose list no longer exists)</td><td>404</td><td><code>Expense not found</code> / <code>List not found</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Internal flow</h3>
+    <pre class="block">create_expense(list_id, payload, current_user)
+  │
+  ├─ _load_list_for_user(list_id, current_user)
+  │     ├── repo.get_list(list_id) → None? → 404 List not found
+  │     └── _is_member(current_user, list["home_id"]) → False? → 404 List not found (no-leak)
+  │
+  ├─ _ensure_user_is_home_member(list["home_id"], payload.paid_by)
+  │     └── repo.find_users_by_home → 400 if paid_by not a member
+  │
+  ├─ _ensure_categories_exist(payload.categories)
+  │     └── repo.get_category(id) for each → 400 if any missing
+  │
+  ├─ _ensure_divided_by_members(list["home_id"], payload.divided_by)
+  │     ├── membership check (400)
+  │     └── unique user_id check (400)
+  │
+  ├─ _to_db_date(payload.date) → datetime in UTC (defaults to today())
+  │
+  ├─ _build_doc(...) → dict with ObjectIds for list_id / paid_by / categories / divided_by
+  │
+  └─ repo.create_expense(db, doc) → serialized dict</pre>
+
+    <div class="callout">
+      <strong>Update semantics:</strong> <code>paid_by</code> and <code>divided_by</code> are validated identically on <code>update_expense</code>. <code>categories</code> and <code>divided_by</code> are replaced wholesale on update — pass <code>[]</code> to clear them, never pass <code>None</code> for these arrays (the service keeps the prior array if you do).
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Configuration — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html" class="active">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Configuration</h1>
+      <p class="lead">Settings are loaded once via <code>pydantic-settings</code> from <code>.env</code>. The single source of truth is <code>app/core/config.py</code>.</p>
+    </header>
+
+    <h2><code>Settings</code> fields</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Env var</th><th>Type</th><th>Default</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>APP_NAME</code></td><td><code>str</code></td><td><code>"Setter Up API"</code></td><td>Surfaced in <code>/api/v1/health</code> and the OpenAPI title.</td></tr>
+        <tr><td><code>MONGODB_URL</code></td><td><code>str</code></td><td><code>"mongodb://localhost:27017"</code></td><td>Motor connection URL. <code>serverSelectionTimeoutMS=5000</code> is added in <code>DatabaseManager.connect</code>.</td></tr>
+        <tr><td><code>MONGODB_DB_NAME</code></td><td><code>str</code></td><td><code>"setter_up_dev"</code></td><td>Database name selected on the Motor client.</td></tr>
+        <tr><td><code>API_V1_PREFIX</code></td><td><code>str</code></td><td><code>"/api/v1"</code></td><td>Global router prefix; also drives <code>openapi_url</code>, <code>docs_url</code> and <code>redoc_url</code>.</td></tr>
+        <tr><td><code>SECRET_KEY</code></td><td><code>str</code></td><td><code>"dev-insecure-secret-change-me"</code></td><td>HMAC secret for JWT signing/verification. <strong>Must be overridden in production.</strong></td></tr>
+        <tr><td><code>JWT_ALGORITHM</code></td><td><code>str</code></td><td><code>"HS256"</code></td><td>JWT signing algorithm.</td></tr>
+        <tr><td><code>ACCESS_TOKEN_EXPIRE_MINUTES</code></td><td><code>int</code></td><td><code>1440</code> (24h)</td><td>Default <code>exp</code> delta in <code>create_access_token</code>.</td></tr>
+        <tr><td><code>BCRYPT_ROUNDS</code></td><td><code>int</code></td><td><code>12</code></td><td>bcrypt cost factor. Lowered to <code>4</code> in tests by the autouse <code>_fast_bcrypt</code> fixture.</td></tr>
+      </tbody>
+    </table></div>
+
+    <div class="callout warn"><strong>Production check:</strong> <code>SECRET_KEY</code> defaults to a known insecure value. Always set it in <code>.env</code> before deploying.</div>
+
+    <h2>Sample <code>.env</code></h2>
+    <p>Only four variables are documented in <a href="../.env.example"><code>.env.example</code></a>; the rest are optional but tunable:</p>
+    <pre class="block">APP_NAME=Setter Up API
+MONGODB_URL=mongodb://localhost:27017
+MONGODB_DB_NAME=setter_up_dev
+API_V1_PREFIX=/api/v1
+
+# Optional but recommended in production:
+SECRET_KEY=change-me-to-a-long-random-string
+JWT_ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=1440
+BCRYPT_ROUNDS=12</pre>
+
+    <h2>Local MongoDB</h2>
+    <p>The repository ships a <a href="../docker-compose.yml"><code>docker-compose.yml</code></a> that starts a local MongoDB on port <code>27017</code>:</p>
+    <pre class="block">docker compose up -d</pre>
+
+    <h2>Run the app</h2>
+    <pre class="block">python -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app --reload
+# Open http://127.0.0.1:8000/api/v1/docs</pre>
+  </main>
+</body>
+</html>

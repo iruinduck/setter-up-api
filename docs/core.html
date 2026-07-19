@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Core Modules — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html" class="active">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Core Modules</h1>
+      <p class="lead">Cross-cutting concerns under <code>app/core/</code>: configuration, DB manager, security helpers and dependency injection.</p>
+    </header>
+
+    <h2 id="config">config.py</h2>
+    <p><code>Settings(BaseSettings)</code> loads env vars via <code>pydantic-settings</code>. A module-level singleton <code>settings</code> is imported everywhere. See <a href="config.html">Configuration</a> for the full field list.</p>
+    <pre class="block">from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    APP_NAME: str = "Setter Up API"
+    MONGODB_URL: str = "mongodb://localhost:27017"
+    MONGODB_DB_NAME: str = "setter_up_dev"
+    API_V1_PREFIX: str = "/api/v1"
+    SECRET_KEY: str = "dev-insecure-secret-change-me"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    BCRYPT_ROUNDS: int = 12
+
+    class Config:
+        env_file = ".env"
+        env_file_encoding = "utf-8"
+        extra = "ignore"
+
+settings = Settings()</pre>
+
+    <h2 id="database">database.py</h2>
+    <div class="card">
+      <div class="card-title">class <code>DatabaseManager</code></div>
+      <p>Holds the shared Motor client and database. <strong>Singleton</strong> — class attributes, no instances. <code>connect()</code> is called once from the FastAPI lifespan, <code>disconnect()</code> on shutdown.</p>
+      <ul>
+        <li><code>client: Optional[AsyncIOMotorClient] = None</code></li>
+        <li><code>database: Optional[AsyncIOMotorDatabase] = None</code></li>
+        <li><code>connect() -&gt; None</code> — creates <code>AsyncIOMotorClient</code> with <code>serverSelectionTimeoutMS=5000</code> and selects <code>settings.MONGODB_DB_NAME</code>.</li>
+        <li><code>disconnect() -&gt; None</code> — closes the client and resets attributes to <code>None</code>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="card-title"><code>async def get_database() -&gt; AsyncIOMotorDatabase</code></div>
+      <p>Async dependency yielding the DB handle. Raises <code>RuntimeError("Database connection is not initialized")</code> if <code>DatabaseManager.database is None</code>. Used by <code>get_db</code> in <code>deps.py</code>.</p>
+    </div>
+
+    <h2 id="security">security.py</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Signature</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>hash_password</code></td><td><code>(plain: str) -&gt; str</code></td><td>bcrypt with <code>settings.BCRYPT_ROUNDS</code>; returns utf-8 <code>str</code>.</td></tr>
+        <tr><td><code>verify_password</code></td><td><code>(plain: str, hashed: str) -&gt; bool</code></td><td>Constant-time bcrypt verify. <strong>Returns <code>False</code> on malformed hash</strong> rather than raising.</td></tr>
+        <tr><td><code>create_access_token</code></td><td><code>(subject: str, expires_delta: timedelta | None = None) -&gt; str</code></td><td>Issues JWT with <code>sub</code>, <code>iat</code>, <code>exp</code>. Default expiry = <code>settings.ACCESS_TOKEN_EXPIRE_MINUTES</code>.</td></tr>
+        <tr><td><code>decode_token</code></td><td><code>(token: str) -&gt; dict[str, Any] | None</code></td><td>Verifies signature + expiry. <strong>Returns <code>None</code> on any <code>InvalidTokenError</code></strong> rather than raising.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="deps">deps.py <span class="muted">— app/api/deps.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Symbol</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>get_db(db = Depends(get_database)) -&gt; AsyncIOMotorDatabase</code></td><td>Convenience re-export of <code>get_database</code> used as the canonical dependency in every route handler.</td></tr>
+        <tr><td><code>get_current_user(db, credentials) -&gt; dict</code></td><td>Resolves a user from a Bearer JWT. Uses <code>HTTPBearer(auto_error=False)</code> internally so any error surfaces as a uniform 401 with <code>WWW-Authenticate: Bearer</code>. Raises <code>HTTPException(401, "Could not validate credentials")</code> for missing / malformed / expired token or when the <code>sub</code> claim no longer maps to an existing user.</td></tr>
+      </tbody>
+    </table></div>
+
+    <pre class="block">async def get_current_user(
+    db: AsyncIOMotorDatabase = Depends(get_db),
+    credentials: HTTPCredentials | None = Depends(_bearer),
+) -&gt; dict:
+    if credentials is None:
+        raise HTTPException(401, "Could not validate credentials",
+                            headers={"WWW-Authenticate": "Bearer"})
+    payload = decode_token(credentials.credentials)
+    if payload is None or "sub" not in payload:
+        raise HTTPException(401, "Could not validate credentials",
+                            headers={"WWW-Authenticate": "Bearer"})
+    user = await repositories.users.get_user(db, payload["sub"])
+    if user is None:
+        raise HTTPException(401, "Could not validate credentials",
+                            headers={"WWW-Authenticate": "Bearer"})
+    return user</pre>
+  </main>
+</body>
+</html>

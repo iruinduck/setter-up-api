@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Database Design — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html" class="active">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Database Design</h1>
+      <p class="lead">Renderizado en HTML de <a href="database_design.md"><code>database_design.md</code></a>. El documento original en Markdown es la fuente de verdad.</p>
+    </header>
+
+    <h2>Contexto</h2>
+    <p>Este documento traduce el modelo Entidad-Relación (<em>HOGAR</em>, <em>USUARIO</em>, <em>LISTA</em>, <em>GASTO</em>, <em>CATEGORÍA</em>) a un esquema de colecciones para MongoDB, aplicando criterios de embebido vs. referencia según los patrones de lectura/escritura esperados.</p>
+
+    <h2>Criterio de diseño</h2>
+    <ul>
+      <li><strong>1:N</strong> donde el lado "N" casi siempre se consulta dentro de su padre → referenciar con el <code>_id</code> del padre en el documento hijo.</li>
+      <li><strong>N:M</strong> → array de referencias, o subdocumentos si la relación tiene atributos propios (como el monto que paga cada usuario en un gasto).</li>
+      <li><strong>Relaciones N:M redundantes en ambos sentidos</strong> → se guardan <strong>solo en un lado</strong> para evitar duplicación e inconsistencias. En este caso, la relación HOGAR–USUARIO se guarda únicamente en <code>users</code>, como array de hogares. La colección <code>homes</code> no mantiene lista de miembros.</li>
+      <li><strong>Catálogos pequeños y estables</strong> (categorías) → colección aparte referenciada, para poder editarlas sin tocar todos los gastos.</li>
+    </ul>
+
+    <h2>Colecciones</h2>
+
+    <h3><code>users</code></h3>
+    <pre class="block">{
+  "_id": ObjectId("u1"),
+  "name": "Ana",
+  "email": "ana@mail.com",
+  "homes": [ObjectId("h1"), ObjectId("h2")]
+}</pre>
+    <ul>
+      <li><code>homes</code>: array con los <code>_id</code> de los hogares a los que pertenece el usuario (N:M <em>PERTENECE</em>).</li>
+      <li>Esta es la <strong>única</strong> fuente de verdad de la relación hogar-usuario. <code>homes</code> no guarda ninguna referencia inversa a sus miembros.</li>
+    </ul>
+
+    <h3><code>homes</code></h3>
+    <pre class="block">{ "_id": ObjectId("h1"), "name": "Piso Centro" }</pre>
+    <p>Sin campo de miembros. Para saber "qué usuarios pertenecen a este hogar" se consulta <code>users</code> filtrando por <code>homes: h1</code> (ver sección de consultas).</p>
+
+    <h3><code>lists</code></h3>
+    <pre class="block">{
+  "_id": ObjectId("l1"),
+  "name": "Compra semanal",
+  "home_id": ObjectId("h1")
+}</pre>
+    <p><code>home_id</code>: referencia 1:N — una lista pertenece a un único hogar.</p>
+
+    <h3><code>categories</code></h3>
+    <pre class="block">{ "_id": ObjectId("c1"), "name": "Comida" }</pre>
+
+    <h3><code>expenses</code></h3>
+    <pre class="block">{
+  "_id": ObjectId("g1"),
+  "description": "Supermercado",
+  "total": 45.30,
+  "date": ISODate("2026-07-10"),
+  "list_id": ObjectId("l1"),
+  "categories": [ObjectId("c1")],
+  "paid_by": ObjectId("u1"),
+  "divided_by": [
+    { "user_id": ObjectId("u1"), "total": 22.65 },
+    { "user_id": ObjectId("u2"), "total": 22.65 }
+  ]
+}</pre>
+    <ul>
+      <li><code>list_id</code>: referencia N:1 — un gasto pertenece a una lista.</li>
+      <li><code>categories</code>: referencia N:M — un gasto puede tener varias categorías (catálogo compartido).</li>
+      <li><code>paid_by</code>: referencia 1:N (relación <em>PAGA</em>) — un usuario paga, puede pagar muchos gastos.</li>
+      <li><code>divided_by</code>: subdocumento embebido para la relación N:M "DIVIDIDO EN", ya que tiene un atributo propio (el monto que corresponde a cada usuario) y siempre se consulta junto al gasto.</li>
+    </ul>
+
+    <h2>Por qué la relación hogar-usuario va solo en <code>users</code></h2>
+    <p>En un N:M bidireccional, guardar el array en ambos documentos duplica la información y obliga a mantener sincronizados dos arrays con cada alta/baja de un miembro (riesgo de inconsistencia). Al guardarla solo en <code>users</code>:</p>
+    <ul>
+      <li>Añadir o quitar a alguien de un hogar es <strong>una sola escritura</strong> (<code>$push</code>/<code>$pull</code> sobre <code>users.homes</code>).</li>
+      <li><code>homes</code> queda como colección ligera, sin necesidad de actualizarse cuando cambian los miembros.</li>
+      <li>El coste es que "listar miembros de un hogar" requiere una consulta sobre <code>users</code> en vez de leer un array directo — aceptable si esa consulta no es la más frecuente, y se resuelve con un índice.</li>
+    </ul>
+
+    <h2>Índices recomendados</h2>
+    <pre class="block">db.users.createIndex({ homes: 1 })
+db.lists.createIndex({ home_id: 1 })
+db.expenses.createIndex({ list_id: 1 })
+db.expenses.createIndex({ paid_by: 1 })
+db.expenses.createIndex({ "divided_by.user_id": 1 })
+db.expenses.createIndex({ categories: 1 })</pre>
+    <p>El índice <code>users.homes</code> es el que hace eficiente la consulta inversa (miembros de un hogar), compensando no tener el array en <code>homes</code>. Adicionalmente, <code>users.email</code> y <code>categories.name</code> se declaran únicos — ver <a href="indexes.html">Indexes</a> para la lista completa que <code>ensure_indexes</code> crea en el arranque.</p>
+
+    <h2>Consultas típicas</h2>
+
+    <h3>Miembros de un hogar</h3>
+    <p>Relación inversa, ya que no está embebida en <code>homes</code>:</p>
+    <pre class="block">db.users.find({ homes: ObjectId("h1") })</pre>
+
+    <h3>Hogares de un usuario</h3>
+    <pre class="block">db.users.findOne({ _id: ObjectId("u1") }, { homes: 1 })</pre>
+
+    <h3>Gastos de una lista</h3>
+    <pre class="block">db.expenses.find({ list_id: ObjectId("l1") })</pre>
+
+    <h3>Total que debe cada usuario en un hogar (agregación)</h3>
+    <pre class="block">db.expenses.aggregate([
+  { $lookup: { from: "lists", localField: "list_id", foreignField: "_id", as: "list" } },
+  { $unwind: "$list" },
+  { $match: { "list.home_id": ObjectId("h1") } },
+  { $unwind: "$divided_by" },
+  { $group: { _id: "$divided_by.user_id", total: { $sum: "$divided_by.total" } } }
+])</pre>
+
+    <h3>Gastos por categoría</h3>
+    <pre class="block">db.expenses.aggregate([
+  { $unwind: "$categories" },
+  { $group: { _id: "$categories", total: { $sum: "$total" }, quantity: { $sum: 1 } } }
+])</pre>
+  </main>
+</body>
+</html>

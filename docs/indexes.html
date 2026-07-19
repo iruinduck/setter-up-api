@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Indexes — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html" class="active">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Indexes</h1>
+      <p class="lead"><code>core/indexes.py::ensure_indexes(db)</code> is called once from the FastAPI lifespan. It is idempotent and swallows <code>ConnectionFailure</code> so the app still boots when Mongo is unreachable.</p>
+    </header>
+
+    <h2>Index inventory</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Collection</th><th>Field(s)</th><th>Name</th><th>Unique</th><th>Backs access pattern</th></tr></thead>
+      <tbody>
+        <tr><td><code>users</code></td><td><code>homes</code></td><td><code>users_homes_idx</code></td><td>no</td><td>Inverse-membership query: <code>users.find({"homes": &lt;home_id&gt;})</code>. Compensates for <code>homes</code> not storing its own members array.</td></tr>
+        <tr><td><code>users</code></td><td><code>email</code></td><td><code>users_email_unique</code></td><td><strong>yes</strong></td><td>Login lookup (<code>get_user_by_email</code>) and the 409-on-duplicate-registration path.</td></tr>
+        <tr><td><code>lists</code></td><td><code>home_id</code></td><td><code>lists_home_id_idx</code></td><td>no</td><td><code>list_lists_by_home</code> — fetching all lists of a household.</td></tr>
+        <tr><td><code>categories</code></td><td><code>name</code></td><td><code>categories_name_unique</code></td><td><strong>yes</strong></td><td>Keeps the catalog free of drift (no two "Comida" rows).</td></tr>
+        <tr><td><code>expenses</code></td><td><code>list_id</code></td><td><code>expenses_list_id_idx</code></td><td>no</td><td><code>list_expenses_by_list</code> — the main per-list listing.</td></tr>
+        <tr><td><code>expenses</code></td><td><code>paid_by</code></td><td><code>expenses_paid_by_idx</code></td><td>no</td><td>Per-payer analytics ("how much has Ana paid").</td></tr>
+        <tr><td><code>expenses</code></td><td><code>divided_by.user_id</code></td><td><code>expenses_divided_by_user_id_idx</code></td><td>no</td><td>Per-debtor balance ("how much does each user owe").</td></tr>
+        <tr><td><code>expenses</code></td><td><code>categories</code></td><td><code>expenses_categories_idx</code></td><td>no</td><td>"Group totals by category" aggregation.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2>Idempotency &amp; failure mode</h2>
+    <pre class="block">async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
+    try:
+        await db.users.create_index("homes", name="users_homes_idx")
+        await db.users.create_index("email", name="users_email_unique", unique=True)
+        await db.lists.create_index("home_id", name="lists_home_id_idx")
+        await db.categories.create_index("name", name="categories_name_unique", unique=True)
+        await db.expenses.create_index("list_id",    name="expenses_list_id_idx")
+        await db.expenses.create_index("paid_by",    name="expenses_paid_by_idx")
+        await db.expenses.create_index("divided_by.user_id", name="expenses_divided_by_user_id_idx")
+        await db.expenses.create_index("categories", name="expenses_categories_idx")
+    except ConnectionFailure as exc:
+        logger.warning("Cannot ensure indexes: %s", exc)</pre>
+
+    <p>The test fixture <code>test_db</code> also calls <code>ensure_indexes</code>, so the unique index on <code>users.email</code> and <code>categories.name</code> is enforced inside <code>mongomock-motor</code> as well. This is what makes <code>DuplicateKeyError</code>-driven 409 contract tests pass without a real Mongo.</p>
+
+    <h2>Adding a new index</h2>
+    <p>The convention is: any new query pattern that filters or sorts on a non-indexed field must be added here, in <a href="database.html">database_design.md</a>, and (implicitly) covered by the index in the test suite. See <a href="testing.html">Testing Strategy</a> for the new-domain checklist.</p>
+  </main>
+</body>
+</html>

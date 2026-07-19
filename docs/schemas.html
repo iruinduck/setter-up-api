@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pydantic Schemas — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html" class="active">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Pydantic Schemas</h1>
+      <p class="lead">Validation boundary between HTTP and Python. All schemas live under <code>app/schemas/</code>.</p>
+    </header>
+
+    <p>Every schema is a Pydantic v2 model. Update models declare every field optional (<code>field | None = None</code>); the service, not the schema, is what decides whether to drop an explicit <code>None</code>. Mongo ids flow through <code>PyObjectId</code>, which accepts <code>str</code> or <code>ObjectId</code> and always returns <code>str</code>.</p>
+
+    <h2 id="common">Common <span class="muted">— app/schemas/common.py</span></h2>
+
+    <h3><code>PyObjectId</code> <span class="muted">Annotated[str, BeforeValidator(_coerce_objectid)]</span></h3>
+    <p>Custom annotated type used everywhere a schema exposes a Mongo id. The validator <code>_coerce_objectid(value)</code> accepts a valid <code>str</code> or <code>bson.ObjectId</code>, returns its <code>str</code> form, and raises <code>ValueError</code> for garbage input. This is what makes Mongo ids safe to ship straight to JSON.</p>
+
+    <h2 id="auth">Auth <span class="muted">— app/schemas/auth.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>LoginRequest</code></td><td><code>BaseModel</code></td><td><code>email: EmailStr</code> <span class="required"></span><br/><code>password: str</code> <span class="muted">(min_length=1)</span></td></tr>
+        <tr><td><code>TokenResponse</code></td><td><code>BaseModel</code></td><td><code>access_token: str</code> <span class="required"></span><br/><code>token_type: str = "bearer"</code><br/><code>user_id: PyObjectId</code> <span class="required"></span></td></tr>
+        <tr><td><code>RegisterResponse</code></td><td><code>BaseModel</code></td><td><code>id: PyObjectId</code> <span class="required"></span><br/><code>email: EmailStr</code> <span class="required"></span></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="user">User <span class="muted">— app/schemas/user.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>UserBase</code></td><td><code>BaseModel</code></td><td><code>name: str</code> <span class="muted">(1..100)</span><br/><code>email: EmailStr</code></td></tr>
+        <tr><td><code>UserCreate</code></td><td><code>UserBase</code></td><td>+ <code>password: str</code> <span class="muted">(8..128)</span></td></tr>
+        <tr><td><code>UserUpdate</code></td><td><code>BaseModel</code></td><td><code>name: str | None = None</code> <span class="muted">(1..100)</span><br/><code>email: EmailStr | None = None</code><br/><code>password: str | None = None</code> <span class="muted">(8..128)</span></td></tr>
+        <tr><td><code>UserResponse</code></td><td><code>BaseModel</code></td><td><code>id: PyObjectId</code> <span class="required"></span><br/><code>name: str</code><br/><code>email: EmailStr</code><br/><code>homes: list[PyObjectId] = []</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="home">Home <span class="muted">— app/schemas/home.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>HomeBase</code></td><td><code>BaseModel</code></td><td><code>name: str</code> <span class="muted">(1..100)</span></td></tr>
+        <tr><td><code>HomeCreate</code></td><td><code>HomeBase</code></td><td>(inherits <code>name</code>)</td></tr>
+        <tr><td><code>HomeUpdate</code></td><td><code>BaseModel</code></td><td><code>name: str | None = None</code> <span class="muted">(1..100)</span></td></tr>
+        <tr><td><code>HomeResponse</code></td><td><code>HomeBase</code></td><td>+ <code>id: PyObjectId</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="list">List <span class="muted">— app/schemas/list.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>ListBase</code></td><td><code>BaseModel</code></td><td><code>name: str</code> <span class="muted">(1..100)</span></td></tr>
+        <tr><td><code>ListCreate</code></td><td><code>ListBase</code></td><td>(inherits <code>name</code>)</td></tr>
+        <tr><td><code>ListUpdate</code></td><td><code>BaseModel</code></td><td><code>name: str | None = None</code> <span class="muted">(1..100)</span></td></tr>
+        <tr><td><code>ListResponse</code></td><td><code>ListBase</code></td><td>+ <code>id: PyObjectId</code> <br/>+ <code>home_id: PyObjectId</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="category">Category <span class="muted">— app/schemas/category.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>CategoryBase</code></td><td><code>BaseModel</code></td><td><code>name: str</code> <span class="muted">(1..50)</span></td></tr>
+        <tr><td><code>CategoryCreate</code></td><td><code>CategoryBase</code></td><td>(inherits <code>name</code>)</td></tr>
+        <tr><td><code>CategoryUpdate</code></td><td><code>BaseModel</code></td><td><code>name: str | None = None</code> <span class="muted">(1..50)</span></td></tr>
+        <tr><td><code>CategoryResponse</code></td><td><code>CategoryBase</code></td><td>+ <code>id: PyObjectId</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="expense">Expense <span class="muted">— app/schemas/expense.py</span></h2>
+    <h3><code>DividerEntry</code></h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>BaseModel</code></td>
+        <td>
+          <code>user_id: PyObjectId</code> <span class="required"></span><br/>
+          <code>total: float</code> <span class="muted">(gt=0)</span>
+        </td></tr>
+      </tbody>
+    </table></div>
+    <p>Embedded subdocument kept inside each expense. The service enforces unique <code>user_id</code>s within the array and that every <code>user_id</code> belongs to the expense's household.</p>
+
+    <h3>Expense models</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>ExpenseBase</code></td><td><code>BaseModel</code></td>
+        <td>
+          <code>description: str</code> <span class="muted">(1..200)</span><br/>
+          <code>total: float</code> <span class="muted">(gt=0)</span><br/>
+          <code>date: date</code> <span class="required"></span><br/>
+          <code>categories: list[PyObjectId] = []</code><br/>
+          <code>paid_by: PyObjectId</code> <span class="required"></span><br/>
+          <code>divided_by: list[DividerEntry] = []</code>
+        </td></tr>
+        <tr><td><code>ExpenseCreate</code></td><td><code>BaseModel</code></td>
+        <td>
+          Same as <code>ExpenseBase</code> but <code>date: date | None = None</code> (the service defaults to <code>date.today()</code>). <code>list_id</code> comes from the path, <strong>not</strong> the body.
+        </td></tr>
+        <tr><td><code>ExpenseUpdate</code></td><td><code>BaseModel</code></td>
+        <td>
+          Every field optional: <code>description</code>, <code>total</code>, <code>date</code>, <code>categories</code>, <code>paid_by</code>, <code>divided_by</code> all default to <code>None</code>. The service drops explicit <code>None</code>s so partial update never clears a field.
+        </td></tr>
+        <tr><td><code>ExpenseResponse</code></td><td><code>ExpenseBase</code></td>
+        <td>+ <code>id: PyObjectId</code> <br/>+ <code>list_id: PyObjectId</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <div class="callout">
+      <strong>Implementation note:</strong> in <code>expense.py</code> the field name <code>date</code> shadows the <code>datetime.date</code> type, so the module imports it aliased: <code>from datetime import date as _date</code>. Don't "fix" this without also renaming the field — the API contract is <code>date</code>.
+    </div>
+
+    <h2 id="health-inline">Health inline models <span class="muted">— app/api/routes/health.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Parent</th><th>Fields</th></tr></thead>
+      <tbody>
+        <tr><td><code>HealthResponse</code></td><td><code>BaseModel</code></td><td><code>status: str</code><br/><code>app: str</code></td></tr>
+        <tr><td><code>DatabaseHealthResponse</code></td><td><code>BaseModel</code></td><td><code>status: str</code><br/><code>database: str</code></td></tr>
+      </tbody>
+    </table></div>
+  </main>
+</body>
+</html>

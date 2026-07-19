@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Repositories — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html" class="active">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>Repositories</h1>
+      <p class="lead">One module per collection. Async Motor calls that produce plain, JSON-safe dicts via <code>serialize_doc</code>.</p>
+    </header>
+
+    <p>Every repository function lives in <code>app/repositories/&lt;domain&gt;.py</code> and accepts the shared Motor database handle as its first argument. Each module defines a small <code>_to_oid(value)</code> helper that returns <code>None</code> for invalid <code>ObjectId</code> strings — callers above must treat <code>None</code>/<code>False</code>/<code>[]</code> as the "not found" result and surface it as a 404.</p>
+
+    <h2 id="base">Base helpers <span class="muted">— app/repositories/base.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Signature</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>serialize_doc</code></td><td><code>(doc: dict | None) -> dict | None</code></td><td>Returns a JSON-safe copy with <code>_id</code> → <code>id</code>, <code>ObjectId</code> → <code>str</code>, <code>datetime</code> → ISO 8601 (recursive).</td></tr>
+        <tr><td><code>serialize_value</code></td><td><code>(value: Any) -> Any</code></td><td>Scalar variant used internally by <code>serialize_doc</code>; also handles lists/dicts recursively.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="users">users <span class="muted">— app/repositories/users.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Return type</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_user(db, data: dict)</code></td><td><code>dict</code></td><td>Inserts a doc; raises <code>DuplicateKeyError</code> on email conflict (handled as 409 in the service).</td></tr>
+        <tr><td><code>get_user(db, user_id: str)</code></td><td><code>dict | None</code></td><td>Invalid id → <code>None</code>.</td></tr>
+        <tr><td><code>get_user_by_email(db, email: str)</code></td><td><code>dict | None</code></td><td>Used by <code>authenticate</code> and registration uniqueness check.</td></tr>
+        <tr><td><code>list_users(db)</code></td><td><code>list[dict]</code></td><td></td></tr>
+        <tr><td><code>update_user(db, user_id: str, update_data: dict)</code></td><td><code>tuple[dict | None, bool]</code></td><td>Returns <code>(updated_doc, modified)</code>; <code>modified=False</code> if the doc existed but no field changed.</td></tr>
+        <tr><td><code>delete_user(db, user_id: str)</code></td><td><code>bool</code></td><td><code>True</code> on removal, <code>False</code> for missing/invalid id.</td></tr>
+        <tr><td><code>find_users_by_home(db, home_id: str)</code></td><td><code>list[dict]</code></td><td>Inverse-membership query: <code>users.find({"homes": ObjectId(home_id)})</code>. Returns <code>[]</code> for invalid id.</td></tr>
+        <tr><td><code>add_home_to_user(db, user_id: str, home_id: str)</code></td><td><code>bool | None</code></td><td><code>$push</code> onto <code>homes</code>. Returns <code>True</code> if pushed, <code>False</code> if already present, <code>None</code> if user missing.</td></tr>
+        <tr><td><code>remove_home_from_user(db, user_id: str, home_id: str)</code></td><td><code>bool | None</code></td><td><code>$pull</code> from <code>homes</code>. Same return convention as above.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="homes">homes <span class="muted">— app/repositories/homes.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Return type</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_home(db, data: dict)</code></td><td><code>dict</code></td></tr>
+        <tr><td><code>get_home(db, home_id: str)</code></td><td><code>dict | None</code></td></tr>
+        <tr><td><code>list_homes(db)</code></td><td><code>list[dict]</code></td></tr>
+        <tr><td><code>update_home(db, home_id: str, update_data: dict)</code></td><td><code>dict | None</code></td></tr>
+        <tr><td><code>delete_home(db, home_id: str)</code></td><td><code>bool</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="lists">lists <span class="muted">— app/repositories/lists.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Return type</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_list(db, data: dict)</code></td><td><code>dict</code></td><td><code>data["home_id"]</code> is set to <code>ObjectId(home_id)</code> by the service before calling.</td></tr>
+        <tr><td><code>get_list(db, list_id: str)</code></td><td><code>dict | None</code></td></tr>
+        <tr><td><code>list_lists_by_home(db, home_id: str)</code></td><td><code>list[dict]</code></td><td>Invalid id → <code>[]</code>.</td></tr>
+        <tr><td><code>update_list(db, list_id: str, update_data: dict)</code></td><td><code>dict | None</code></td></tr>
+        <tr><td><code>delete_list(db, list_id: str)</code></td><td><code>bool</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="categories">categories <span class="muted">— app/repositories/categories.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Return type</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_category(db, data: dict)</code></td><td><code>dict</code></td><td>Duplicate-key on <code>name</code> bubbles up as <code>DuplicateKeyError</code>.</td></tr>
+        <tr><td><code>get_category(db, category_id: str)</code></td><td><code>dict | None</code></td></tr>
+        <tr><td><code>get_category_by_name(db, name: str)</code></td><td><code>dict | None</code></td><td>Used by the service for uniqueness checks.</td></tr>
+        <tr><td><code>list_categories(db)</code></td><td><code>list[dict]</code></td></tr>
+        <tr><td><code>update_category(db, category_id: str, update_data: dict)</code></td><td><code>tuple[dict | None, bool]</code></td><td>Same shape as <code>update_user</code>.</td></tr>
+        <tr><td><code>delete_category(db, category_id: str)</code></td><td><code>bool</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="expenses">expenses <span class="muted">— app/repositories/expenses.py</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Function</th><th>Return type</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>create_expense(db, data: dict)</code></td><td><code>dict</code></td><td>The service pre-converts every reference (list_id, paid_by, categories[], divided_by[].user_id) and the <code>date</code> to <code>datetime</code> before calling.</td></tr>
+        <tr><td><code>get_expense(db, expense_id: str)</code></td><td><code>dict | None</code></td></tr>
+        <tr><td><code>list_expenses_by_list(db, list_id: str)</code></td><td><code>list[dict]</code></td><td>Invalid id → <code>[]</code>.</td></tr>
+        <tr><td><code>update_expense(db, expense_id: str, update_data: dict)</code></td><td><code>dict | None</code></td><td>The service rebuilds the entire <code>divided_by</code> array on update if any entry changed, so the repo just replaces it as-is.</td></tr>
+        <tr><td><code>delete_expense(db, expense_id: str)</code></td><td><code>bool</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2>Invariants every repository respects</h2>
+    <ul>
+      <li>The first parameter is always <code>db: AsyncIOMotorDatabase</code> — never the client, and never <code>None</code>.</li>
+      <li>Invalid <code>ObjectId</code> strings never raise — they return <code>None</code>/<code>False</code>/<code>[]</code>. The service maps those to 404.</li>
+      <li>Round-trips go through <code>serialize_doc</code>: no <code>ObjectId</code> or <code>datetime</code> ever leaks out of the repository.</li>
+      <li>No cross-collection queries: aggregation pipelines that touch several collections belong to the service layer, not here.</li>
+    </ul>
+  </main>
+</body>
+</html>

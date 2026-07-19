@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>HTTP Endpoints Reference — Setter Up API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Setter Up API</h1>
+    <div class="subtitle">Backend documentation · v1</div>
+    <nav>
+      <h2>Get Started</h2>
+      <a href="index.html">Overview</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="config.html">Configuration</a>
+      <h2>HTTP API</h2>
+      <a href="api.html" class="active">Endpoints Reference</a>
+      <h2>Layers</h2>
+      <a href="schemas.html">Pydantic Schemas</a>
+      <a href="repositories.html">Repositories</a>
+      <a href="services.html">Services</a>
+      <h2>Core</h2>
+      <a href="core.html">Core Modules</a>
+      <a href="indexes.html">Indexes</a>
+      <h2>Data &amp; Tests</h2>
+      <a href="database.html">Database Design</a>
+      <a href="testing.html">Testing Strategy</a>
+      <h2>Source</h2>
+      <a href="../AGENTS.md">AGENTS.md</a>
+      <a href="../TESTING.md">TESTING.md</a>
+      <a href="database_design.md">database_design.md</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <h1>HTTP Endpoints Reference</h1>
+      <p class="lead">Every route is mounted under <code>/api/v1</code>. Authenticated routes require <code>Authorization: Bearer &lt;jwt&gt;</code>.</p>
+    </header>
+
+    <h2>Conventions</h2>
+    <ul>
+      <li><span class="badge badge-auth">Auth</span> requires a valid Bearer token. <span class="badge badge-noauth">No auth</span> is public.</li>
+      <li>Status codes: <span class="badge badge-2xx">2xx</span> success, <span class="badge badge-4xx">4xx</span> error.</li>
+      <li>Invalid <code>ObjectId</code> path params return <code>404</code> (services treat them as "not found").</li>
+      <li>Validation failures return <code>422</code> with Pydantic's structured error envelope.</li>
+      <li>No-leak policy: missing reference vs. foreign-owned reference both return <code>404</code>, never <code>403</code>.</li>
+    </ul>
+
+    <h2 id="health">Health <small class="muted">— /health</small></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Method</th><th>Path</th><th>Response model</th><th>Auth</th><th>Status codes</th></tr></thead>
+      <tbody>
+        <tr><td class="method-GET">GET</td><td><code>/health</code></td><td><code>HealthResponse</code></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">200</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/health/db</code></td><td><code>DatabaseHealthResponse</code></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">200</span> — fails if Mongo unreachable</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="auth">Auth <small class="muted">— /auth</small></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Method</th><th>Path</th><th>Response model</th><th>Auth</th><th>Status codes</th></tr></thead>
+      <tbody>
+        <tr><td class="method-POST">POST</td><td><code>/auth/register</code></td><td><code>RegisterResponse</code> <span class="muted">({id, email})</span></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">201</span> <span class="badge badge-4xx">409</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-POST">POST</td><td><code>/auth/login</code></td><td><code>TokenResponse</code> <span class="muted">({access_token, token_type, user_id})</span></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">401</span> <span class="badge badge-4xx">422</span></td></tr>
+      </tbody>
+    </table></div>
+    <p><strong>401 detail:</strong> <code>Incorrect email or password</code>.</p>
+
+    <h2 id="users">Users <small class="muted">— /users</small></h2>
+    <p>All routes require auth. <code>PATCH /users/{user_id}</code> and <code>DELETE /users/{user_id}</code> enforce <code>_ensure_self</code> — a user can only modify their own profile, otherwise <code>403 Cannot modify another user</code>.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Method</th><th>Path</th><th>Response model</th><th>Status codes</th></tr></thead>
+      <tbody>
+        <tr><td class="method-POST">POST</td><td><code>/users</code></td><td><code>UserResponse</code></td><td><span class="badge badge-2xx">201</span> <span class="badge badge-4xx">409</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/users</code></td><td><code>list[UserResponse]</code></td><td><span class="badge badge-2xx">200</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/users/me</code></td><td><code>UserResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">401</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/users/{user_id}</code></td><td><code>UserResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-PATCH">PATCH</td><td><code>/users/{user_id}</code></td><td><code>UserResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">403</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">409</span></td></tr>
+        <tr><td class="method-DELETE">DELETE</td><td><code>/users/{user_id}</code></td><td>204 No Content</td><td><span class="badge badge-2xx">204</span> <span class="badge badge-4xx">403</span> <span class="badge badge-4xx">404</span></td></tr>
+      </tbody>
+    </table></div>
+    <p>The <code>POST /users</code> route is auth-protected because creating an account is done via <code>POST /auth/register</code>; the admin-style user creation requires a logged-in caller. <code>409</code> detail: <code>Email already registered</code>.</p>
+
+    <h2 id="homes">Homes <small class="muted">— /homes</small></h2>
+    <p>Plain CRUD on <code>/homes</code> is unauthenticated (lightweight collection). Member management requires auth.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Method</th><th>Path</th><th>Response model</th><th>Auth</th><th>Status codes</th></tr></thead>
+      <tbody>
+        <tr><td class="method-POST">POST</td><td><code>/homes</code></td><td><code>HomeResponse</code></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">201</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/homes</code></td><td><code>list[HomeResponse]</code></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">200</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/homes/{home_id}</code></td><td><code>HomeResponse</code></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-PATCH">PATCH</td><td><code>/homes/{home_id}</code></td><td><code>HomeResponse</code></td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-DELETE">DELETE</td><td><code>/homes/{home_id}</code></td><td>204 No Content</td><td><span class="badge badge-noauth">No auth</span></td><td><span class="badge badge-2xx">204</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/homes/{home_id}/members</code></td><td><code>list[UserResponse]</code></td><td><span class="badge badge-auth">Auth</span></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-POST">POST</td><td><code>/homes/{home_id}/members/{user_id}</code></td><td>201 / 200</td><td><span class="badge badge-auth">Auth</span></td><td><span class="badge badge-2xx">201</span> (added) <span class="badge badge-2xx">200</span> (already a member) <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-DELETE">DELETE</td><td><code>/homes/{home_id}/members/{user_id}</code></td><td>204</td><td><span class="badge badge-auth">Auth</span></td><td><span class="badge badge-2xx">204</span> <span class="badge badge-4xx">404</span></td></tr>
+      </tbody>
+    </table></div>
+    <p><code>add_member</code> returns <code>True</code> when a new membership was created (route maps to 201) and <code>False</code> when the user was already a member (route maps to 200). Implementation: <code>$push</code> on <code>users.homes</code> + membership resolution from the inverse query on <code>/members</code>.</p>
+
+    <h2 id="lists">Lists <small class="muted">— /homes/{home_id}/lists &amp; /lists/{list_id}</small></h2>
+    <p>Two routers under tags <code>lists</code>. Collection endpoints are scoped by home. Single-list operations enforce no-leak 404s.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Method</th><th>Path</th><th>Response model</th><th>Status codes</th></tr></thead>
+      <tbody>
+        <tr><td class="method-POST">POST</td><td><code>/homes/{home_id}/lists</code></td><td><code>ListResponse</code></td><td><span class="badge badge-2xx">201</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">403</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/homes/{home_id}/lists</code></td><td><code>list[ListResponse]</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">403</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/lists/{list_id}</code></td><td><code>ListResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-PATCH">PATCH</td><td><code>/lists/{list_id}</code></td><td><code>ListResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-DELETE">DELETE</td><td><code>/lists/{list_id}</code></td><td>204 No Content</td><td><span class="badge badge-2xx">204</span> <span class="badge badge-4xx">404</span></td></tr>
+      </tbody>
+    </table></div>
+    <p><strong>403 detail:</strong> <code>You are not a member of this household</code> (used only when listing/creating inside a known-but-foreign home). <strong>404 detail:</strong> <code>Home not found</code> / <code>List not found</code>.</p>
+
+    <h2 id="categories">Categories <small class="muted">— /categories</small></h2>
+    <p>All routes are auth-protected at the router level. Names are unique; conflicts return 409.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Method</th><th>Path</th><th>Response model</th><th>Status codes</th></tr></thead>
+      <tbody>
+        <tr><td class="method-POST">POST</td><td><code>/categories</code></td><td><code>CategoryResponse</code></td><td><span class="badge badge-2xx">201</span> <span class="badge badge-4xx">409</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/categories</code></td><td><code>list[CategoryResponse]</code></td><td><span class="badge badge-2xx">200</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/categories/{category_id}</code></td><td><code>CategoryResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-PATCH">PATCH</td><td><code>/categories/{category_id}</code></td><td><code>CategoryResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">409</span></td></tr>
+        <tr><td class="method-DELETE">DELETE</td><td><code>/categories/{category_id}</code></td><td>204 No Content</td><td><span class="badge badge-2xx">204</span> <span class="badge badge-4xx">404</span></td></tr>
+      </tbody>
+    </table></div>
+    <p><strong>409 detail:</strong> <code>Category name already exists</code>. <code>404</code> detail: <code>Category not found</code>.</p>
+
+    <h2 id="expenses">Expenses <small class="muted">— /lists/{list_id}/expenses &amp; /expenses/{expense_id}</small></h2>
+    <p>Two routers under the tag <code>expenses</code>. Collection endpoints are scoped by list. Single-expense operations resolve the list via the expense and re-run membership — so getting/updating/deleting an expense in a foreign household also returns 404, not 403.</p>
+
+    <h3>Status code matrix</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Method</th><th>Path</th><th>Response model</th><th>Status codes</th></tr></thead>
+      <tbody>
+        <tr><td class="method-POST">POST</td><td><code>/lists/{list_id}/expenses</code></td><td><code>ExpenseResponse</code></td><td><span class="badge badge-2xx">201</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">400</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/lists/{list_id}/expenses</code></td><td><code>list[ExpenseResponse]</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-GET">GET</td><td><code>/expenses/{expense_id}</code></td><td><code>ExpenseResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span></td></tr>
+        <tr><td class="method-PATCH">PATCH</td><td><code>/expenses/{expense_id}</code></td><td><code>ExpenseResponse</code></td><td><span class="badge badge-2xx">200</span> <span class="badge badge-4xx">404</span> <span class="badge badge-4xx">400</span> <span class="badge badge-4xx">422</span></td></tr>
+        <tr><td class="method-DELETE">DELETE</td><td><code>/expenses/{expense_id}</code></td><td>204 No Content</td><td><span class="badge badge-2xx">204</span> <span class="badge badge-4xx">404</span></td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>400 error details (validation rules enforced at the service)</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Condition</th><th>Detail message</th></tr></thead>
+      <tbody>
+        <tr><td><code>paid_by</code> is not a member of the expense's household</td><td><code>paid_by must be a member of the household</code></td></tr>
+        <tr><td>Any <code>divided_by[i].user_id</code> is not a member of the household</td><td><code>divided_by entries must be members of the household</code></td></tr>
+        <tr><td><code>divided_by</code> contains repeated <code>user_id</code>s</td><td><code>divided_by entries must have unique user_ids</code></td></tr>
+        <tr><td>One or more <code>categories</code> ids do not exist</td><td><code>One or more categories do not exist</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Expense payload</h3>
+    <p>See <a href="schemas.html#expense">schemas reference</a> for the full Pydantic shape. Highlights:</p>
+    <ul>
+      <li><code>list_id</code> is taken from the path, not the body.</li>
+      <li><code>paid_by</code> is required on create. On update, every non-null field replaces the stored value.</li>
+      <li><code>categories</code> and <code>divided_by</code> are replaced wholesale on update — pass <code>[]</code> to clear.</li>
+      <li><code>date</code> defaults to <code>today()</code> on create (UTC-normalized before storage so BSON Date round-trips losslessly).</li>
+    </ul>
+
+    <h2 id="router-aggregation">Router aggregation</h2>
+    <p><code>app/api/router.py</code> wires every domain router into a single <code>api_router</code>, which <code>app/main.py</code> mounts under <code>settings.API_V1_PREFIX</code> (<code>/api/v1</code>).</p>
+    <pre class="block">api_router.include_router(health.router)              # /health
+api_router.include_router(auth.router)               # /auth
+api_router.include_router(users.router)              # /users
+api_router.include_router(homes.router)             # /homes
+api_router.include_router(lists.homes_router)       # /homes/.../lists
+api_router.include_router(lists.lists_router)       # /lists/{list_id}
+api_router.include_router(categories.router)        # /categories
+api_router.include_router(expenses.lists_router)    # /lists/{list_id}/expenses
+api_router.include_router(expenses.expenses_router)  # /expenses/{expense_id}</pre>
+  </main>
+</body>
+</html>
